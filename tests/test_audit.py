@@ -109,12 +109,24 @@ def test_duplicada_e_limpar():
     assert jarvis.memory.facts_for_prompt() == ["x"]
 
 
-def test_historico_fica_no_disco_mas_nao_e_retomado(tmp_path):
+def test_historico_fica_no_disco_e_e_retomado(tmp_path):
     path = tmp_path / "h.db"
-    make(path=path).ask("guardar")
-    rows = sqlite3.connect(path).execute("SELECT role FROM messages ORDER BY id").fetchall()
+
+    primeira_instancia = make(path=path)
+    primeira_instancia.ask("guardar")
+
+    session_id = primeira_instancia.conversation.session_id
+
+    rows = sqlite3.connect(path).execute(
+        "SELECT role FROM messages ORDER BY id"
+    ).fetchall()
+
     assert rows == [("user",), ("assistant",)]
-    assert len(make(path=path).conversation) == 0
+
+    segunda_instancia = make(path=path)
+
+    assert len(segunda_instancia.conversation) == 2
+    assert segunda_instancia.conversation.session_id == session_id
 
 
 def test_falha_ao_salvar_avisa():
