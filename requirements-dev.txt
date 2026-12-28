@@ -1,2 +1,4 @@
 -r requirements.txt
+-r requirements-anthropic.txt
+-r requirements-hardware.txt
 pytest>=9,<10

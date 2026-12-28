@@ -33,18 +33,39 @@ PATTERNS = {
     ],
 }
 
+QUESTION_PREFIXES = (
+    "sera que ",
+    "voce acha que ",
+    "sera ",
+    "por que ",
+    "qual ",
+    "quais ",
+    "o que ",
+    "como ",
+    "quando ",
+    "onde ",
+    "quem ",
+    "quanto ",
+    "voce sabe ",
+    "pode explicar ",
+)
+
 
 def normalize(text: str) -> str:
     """Remove acentos e normaliza espaços."""
-
     text = unicodedata.normalize("NFKD", text.lower())
-
     text = "".join(
         char for char in text
         if not unicodedata.combining(char)
     )
-
     return " ".join(text.split())
+
+
+def is_question(text: str, normalized: str) -> bool:
+    """Evita sugerir memórias a partir de perguntas do usuário."""
+    if text.rstrip().endswith("?"):
+        return True
+    return normalized.startswith(QUESTION_PREFIXES)
 
 
 class MemoryAnalyzer:
@@ -52,15 +73,12 @@ class MemoryAnalyzer:
 
     def analyze(self, text: str) -> tuple[str, str] | None:
         """Retorna (categoria, conteúdo) ou None."""
-
         text = text.strip()
-
-        if not text:
+        if not text or len(text) > 1000:
             return None
 
         normalized = normalize(text)
-
-        if len(text) > 1000:
+        if is_question(text, normalized):
             return None
 
         for category, patterns in PATTERNS.items():

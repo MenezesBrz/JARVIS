@@ -1,94 +1,88 @@
-# J.A.R.V.I.S. V1.0
+# J.A.R.V.I.S.
 
-Assistente pessoal em terminal: Python + API de IA (Claude) + SQLite.
+Assistente pessoal independente em Python + Ollama (modelo local) + SQLite, com ponte de hardware para ESP32 central.
+
+**Estado real:** conversa, histórico, memória persistente, diagnóstico de modelos Ollama, streaming opcional, registro de ferramentas com classes de permissão e simulador completo de ESP32 funcionam e têm testes automatizados. A camada de hardware foi validada **apenas com simuladores**; o firmware modularizado v0.2.0 **não foi compilado nesta revisão** (sem `g++`/PlatformIO neste ambiente) e **nunca rodou em placa física**. Não há voz, interface gráfica, internet nem execução autônoma de ferramentas pela IA.
 
 ## Arquitetura
-    main.py (terminal) -> core/assistant.py -> core/ai_engine.py (AIProvider)
-                               |-> core/conversation.py (contexto da sessão)
-                               |-> core/system_prompt.py (personalidade)
-                               |-> memory/memory_manager.py -> memory/database.py
-    config.py (.env)   utils/logger.py   tests/
 
-Decisões:
-- `Assistant` não usa print/input: voz (fase 2) e interface gráfica (fase 6) chamam
-  `ask()` e `run_command()` sem mudar o núcleo.
-- `AIProvider` isola o fornecedor. Trocar = nova classe + uma linha em `create_provider`.
-- Só memoriza o que você pede com /lembrar. Previsível e fácil de auditar.
-- A resposta da IA é apenas exibida, nunca executada.
-- Sem streaming e sem assíncrono nesta versão, por simplicidade.
+```text
+main.py (terminal Rich)
+  └── core/assistant.py (orquestração, comandos, segurança de entrada/saída)
+        ├── core/ai_engine.py (AIProvider: Ollama | simulado | Anthropic)
+        ├── core/model_manager.py (disponibilidade, modelos e metadados Ollama)
+        ├── core/conversation.py (sessão e orçamento de contexto)
+        ├── core/system_prompt.py (identidade e capacidades dinâmicas)
+        ├── core/memory_analyzer.py (sugestões sem falsos positivos em perguntas)
+        ├── memory/ (SQLite v2 com WAL, migrações, backup online e busca por palavras-chave)
+        └── tools/ (ActionRegistry com READ/CONTROL/SENSITIVE, schema e auditoria)
+              └── hardware/service.py (estado unificado, sensores, atuadores, eventos)
+                    └── hardware/communication/ (protocolo v1, LineBuffer, reconexão)
+                          ├── serial_manager.py (USB)
+                          └── wifi_manager.py (TCP rede local + HMAC-SHA256)
+```
 
-Tecnologias: `anthropic` (SDK oficial), `rich` (visual), `python-dotenv` (.env),
-`sqlite3` (embutido), `pytest` (testes).
+Documentação completa em [`docs/`](docs/ARCHITECTURE.md).
 
-## Instalação (Windows, PowerShell)
-1. Instale o Python 3.10 ou mais novo (python.org), marcando "Add Python to PATH".
-2. Extraia o zip e, dentro da pasta JARVIS:
+## Instalação (Windows 11, PowerShell)
 
-       py -m venv .venv
-       .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-       copy .env.example .env
+1. Instale o Python 3.10 ou mais novo e o [Ollama](https://ollama.com/download).
+2. Baixe o modelo: `ollama pull qwen2.5:3b` (confira com `ollama list`).
+3. Na pasta `JARVIS`:
 
-## Testar sem chave (grátis)
-No `.env`, coloque `JARVIS_PROVIDER=simulado` e execute:
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { copy .env.example .env }
+.\.venv\Scripts\python.exe main.py
+```
 
-    .\.venv\Scripts\python.exe main.py
+Não é preciso chave de API para usar o Ollama. Credenciais da Anthropic são ignoradas quando `JARVIS_PROVIDER` não é `anthropic`. Para testar sem Ollama, use `JARVIS_PROVIDER=simulado`.
 
-## Configurar a API
-1. Crie uma conta em https://platform.claude.com, adicione créditos e gere uma chave.
-   A API é cobrada por uso, à parte de uma assinatura do claude.ai.
-2. Abra o `.env` (`notepad .env`), preencha `ANTHROPIC_API_KEY=` e volte para
-   `JARVIS_PROVIDER=anthropic`.
-3. Modelo: `claude-sonnet-5-6` (US$ 2 / US$ 10 por milhão de tokens de entrada / saída).
-   `claude-haiku-5-5` é mais barato e rápido. Altere em `JARVIS_MODEL`.
+## Comandos
 
-## Executar
-    .\.venv\Scripts\python.exe main.py
-
-Comandos: /ajuda, /lembrar, /memorias, /esquecer, /limpar, sair.
+| Comando | Efeito |
+|---|---|
+| `/ajuda` | lista todos os comandos |
+| `/status` | resumo de saúde verificado (app, IA, Ollama, SQLite, ESP32) |
+| `/modelos` | lista modelos instalados no Ollama e verifica o modelo ativo |
+| `/diagnostico` | diagnóstico técnico (capacidades, contexto, banco, hardware, auditoria) |
+| `/ferramentas` | lista ações registradas, tipos e classes de permissão |
+| `/lembrar <texto>` | salva memória (recusa credenciais óbvias) |
+| `/memorias` | lista memórias salvas |
+| `/memoria buscar <termo>` | busca por palavras-chave e categoria |
+| `/memoria exportar` | exporta memórias em JSON dentro de `data/` |
+| `/memoria backup` | cria backup consistente do SQLite em `data/` |
+| `/esquecer <n>` | apaga a memória e reinicia a sessão em transação atômica |
+| `/pendente`, `/confirmar`, `/cancelar` | gerencia sugestão de memória |
+| `/limpar` | inicia nova sessão sem apagar o histórico salvo |
+| `/dispositivos` | estado resumido da ESP32 |
+| `/hardware` | diagnóstico detalhado da conexão e módulos da ESP32 |
+| `/temperatura`, `/presenca` | leituras de sensores |
+| `/display <texto>`, `/buzzer [ms]` | atuadores (10 a 2000 ms) |
+| `sair` | encerra o terminal |
 
 ## Testes
-    .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-    .\.venv\Scripts\python.exe -m pytest -v
 
-Não usam internet nem chave: os testes da API usam o SDK real contra um servidor local.
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -v
+```
 
-Roteiro manual:
-1. "Meu projeto se chama Atlas." e depois "Como se chama meu projeto?" (contexto).
-2. `/lembrar meu projeto se chama Atlas`, saia, abra de novo e pergunte (memória).
-3. Desligue a internet e envie algo: deve aparecer um aviso, sem fechar.
-4. Coloque uma chave errada: deve avisar "Chave de API inválida".
-5. Durante "Processando", use Ctrl+C: só a solicitação deve ser cancelada.
+Os testes Python não exigem Ollama, internet, chave de API nem ESP32 física. Os testes C++ em `tests/test_firmware_host.py` são pulados quando `g++` ou `ArduinoJson` não estão disponíveis.
 
-## Histórico e memória: o que persiste
-| Dado | Onde fica | Volta ao reabrir? |
-|---|---|---|
-| Memórias (`/lembrar`) | tabela `memories` | Sim, as 50 mais recentes vão para a IA |
-| Conversas | tabela `messages` | **Não.** Ficam salvas, mas não são recarregadas |
-| Contexto | memória RAM | Não; envia até `JARVIS_HISTORY_LIMIT` mensagens |
+## Segurança e privacidade
 
-- `/limpar` reinicia só o contexto. `/esquecer` apaga a memória e o contexto.
-- Nenhum dos dois apaga `messages`. Para apagar tudo, feche o programa e exclua `data\jarvis.db`.
-- O modo `simulado` grava no mesmo banco.
-- O limite conta mensagens, não tamanho. Textos muito longos custam mais; use `/limpar`.
+- `.env`, `data/` (banco, logs e backups) e `firmware/esp32/include/secrets.h` estão no `.gitignore` e ficam em disco **sem criptografia**.
+- Logs passam por redação automática de padrões comuns de chaves e tokens (`utils/logger.py`).
+- A comunicação Wi-Fi TCP autentica via desafio/resposta `HMAC-SHA256`, mas **não é criptografada (sem TLS)**. Nunca exponha a porta `8765` à internet.
+- Detalhes completos em [docs/SECURITY.md](docs/SECURITY.md).
 
-## Privacidade e segurança
-- `.env`, banco e logs ficam **sem criptografia**. Evite pastas sincronizadas (OneDrive) ou
-  compartilhadas e não envie o `.env` a ninguém. Se a chave vazar, revogue-a no console.
-- O histórico recente e as memórias são enviados à API. Não guarde senhas.
-- Variáveis de ambiente do Windows têm prioridade sobre o `.env`. Se uma mudança no
-  `.env` não surtir efeito, verifique `ANTHROPIC_API_KEY` e `JARVIS_*` no sistema.
+## Índice de documentação
 
-## Compatibilidade com o modelo
-`claude-sonnet-5-6` não aceita `temperature`, `top_p`, `top_k`, desligar o raciocínio nem
-pré-preencher a resposta. O código não envia nada disso. Falhas temporárias são repetidas
-até 2 vezes pelo SDK, então um erro pode levar alguns minutos para aparecer.
-
-## Próximas fases
-`Assistant` e `Database` aceitam chamadas de outras threads, uma por vez. Cuidados:
-- Voz: `ask()` é bloqueante e devolve Markdown; será preciso limpar o texto antes de falar.
-  Não passe transcrições direto para `run_command()`, pois há comandos que apagam dados.
-  O prompt diz "apenas texto" e deverá mudar.
-- ESP32: módulo `devices/` separado, com lista fixa de ações, validação em Python e
-  confirmação para ações sensíveis. Um dispositivo não deve esperar uma chamada da IA.
-- Memória: busca por relevância em `facts_for_prompt()` e retomada de sessões.
-- Interface: outra porta de entrada no lugar de `main.py`.
+- [Arquitetura](docs/ARCHITECTURE.md) | [Componentes](docs/COMPONENTS.md) | [Fluxo de dados](docs/DATA_FLOW.md) | [Decisões de engenharia](docs/ENGINEERING_DECISIONS.md)
+- [Motor de IA](docs/AI_ENGINE.md) | [Sistema de memória](docs/MEMORY_SYSTEM.md)
+- [Ponte de hardware](docs/HARDWARE_BRIDGE.md) | [Especificação do protocolo](docs/PROTOCOL_SPECIFICATION.md) | [Firmware ESP32](docs/ESP32_FIRMWARE.md)
+- [Inventário de hardware](docs/HARDWARE_INVENTORY.md) | [Plano de pinagem](docs/PINOUT_PLAN.md) | [Compatibilidade](docs/HARDWARE_COMPATIBILITY.md) | [Roteiro de hardware](docs/HARDWARE_INTEGRATION_ROADMAP.md)
+- [Segurança](docs/SECURITY.md) | [Revisão de segurança](docs/SECURITY_REVIEW.md) | [Testes](docs/TESTING.md) | [Relatório de testes](docs/TESTING_REPORT.md) | [Ambiente de desenvolvimento](docs/DEVELOPMENT_SETUP.md) | [Instalação](docs/INSTALLATION_GUIDE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) | [Roadmap](docs/ROADMAP.md)
+- [Integração física](docs/HARDWARE_INTEGRATION.md) | [Interface de voz](docs/VOICE_INTERFACE.md) | [Desktop Command Center](docs/DESKTOP_APPLICATION.md) | [Changelog](CHANGELOG.md)

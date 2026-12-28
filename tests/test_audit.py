@@ -151,11 +151,21 @@ def test_saneamento_de_texto():
 
 @pytest.mark.parametrize("name,value", [
     ("JARVIS_MAX_TOKENS", "²"), ("JARVIS_MAX_TOKENS", "999999"), ("JARVIS_TIMEOUT", "0"),
-    ("JARVIS_HISTORY_LIMIT", "abc"), ("JARVIS_LOG_LEVEL", "BASIC_FORMAT"),
-    ("ANTHROPIC_API_KEY", "“chave”")])
+    ("JARVIS_HISTORY_LIMIT", "abc"), ("JARVIS_LOG_LEVEL", "BASIC_FORMAT")])
 def test_configuracao_invalida(monkeypatch, name, value):
     monkeypatch.setattr(config, "load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigError):
+        load_settings()
+
+
+def test_chave_anthropic_invalida_bloqueia_apenas_quando_anthropic_ativo(monkeypatch):
+    monkeypatch.setattr(config, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setenv("JARVIS_PROVIDER", "ollama")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "“chave”")
+    assert load_settings().provider == "ollama"
+
+    monkeypatch.setenv("JARVIS_PROVIDER", "anthropic")
     with pytest.raises(ConfigError):
         load_settings()
 
