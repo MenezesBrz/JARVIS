@@ -1,5 +1,5 @@
 """Janela principal do JARVIS Desktop Command Center (PySide6)."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,12 +18,15 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
+    QTextBrowser,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 from dataclasses import replace
+import html
 
+from core.markdown_render import markdown_to_safe_html
 from desktop.controller import JarVisController
 from desktop.theme import DARK_QSS, STATUS_COLORS
 
@@ -51,6 +54,9 @@ class MainWindow(QMainWindow):
     NAV_ITEMS = [
         "Dashboard",
         "AI Chat",
+        "Knowledge",
+        "Web Intelligence",
+        "Benchmark",
         "Hardware",
         "Sensors",
         "Voice",
@@ -69,7 +75,15 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._connect_signals()
+        self._status_timer = QTimer(self)
+        self._status_timer.setInterval(5000)
+        self._status_timer.timeout.connect(self._on_auto_refresh)
+        self._status_timer.start()
         self._apply_snapshot(self.controller.build_offline_snapshot())
+
+    def _on_auto_refresh(self) -> None:
+        if self.controller.is_running:
+            self.controller.refresh_status_async()
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -108,6 +122,9 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self._build_dashboard())
         self.stack.addWidget(self._build_chat())
+        self.stack.addWidget(self._build_knowledge())
+        self.stack.addWidget(self._build_web_intelligence())
+        self.stack.addWidget(self._build_benchmark())
         self.stack.addWidget(self._build_hardware())
         self.stack.addWidget(self._build_sensors())
         self.stack.addWidget(self._build_voice())
@@ -133,13 +150,19 @@ class MainWindow(QMainWindow):
         self.card_hw = StatusCard("ESP32 Hardware", "DISCONNECTED", "disconnected")
         self.card_db = StatusCard("SQLite Memory", "DISCONNECTED", "disconnected")
         self.card_voice = StatusCard("Voice Subsystem", "OPTIONAL", "unavailable")
-        self.card_pending = StatusCard("Pending Actions", "0", "online")
+        self.card_pending = StatusCard("Pending Actions", "0", STATUS_COLORS["online"])
+        self.card_latency = StatusCard("Latency (last / med / p95)", "Sem dados", "unavailable")
+        self.card_tps = StatusCard("TTFT / tok/s", "Sem dados", "unavailable")
+        self.card_kb = StatusCard("Knowledge Base", "0 docs", "unavailable")
         grid.addWidget(self.card_core, 0, 0)
         grid.addWidget(self.card_ollama, 0, 1)
         grid.addWidget(self.card_hw, 0, 2)
         grid.addWidget(self.card_db, 1, 0)
         grid.addWidget(self.card_voice, 1, 1)
         grid.addWidget(self.card_pending, 1, 2)
+        grid.addWidget(self.card_latency, 2, 0)
+        grid.addWidget(self.card_tps, 2, 1)
+        grid.addWidget(self.card_kb, 2, 2)
         layout.addLayout(grid)
 
         row = QHBoxLayout()
@@ -158,8 +181,9 @@ class MainWindow(QMainWindow):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(QLabel("AI Chat (execução em thread separada — não trava a GUI)"))
-        self.chat_view = QTextEdit()
+        self.chat_view = QTextBrowser()
         self.chat_view.setReadOnly(True)
+        self.chat_view.setOpenExternalLinks(True)
         layout.addWidget(self.chat_view, 1)
 
         input_row = QHBoxLayout()
@@ -174,6 +198,56 @@ class MainWindow(QMainWindow):
         input_row.addWidget(self.btn_cancel)
         input_row.addWidget(self.btn_clear_chat)
         layout.addLayout(input_row)
+        return page
+
+    def _build_knowledge(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel("Knowledge Engine (SQLite FTS5 / BM25 incremental)"))
+        self.kb_summary_label = QLabel("Base não carregada.")
+        layout.addWidget(self.kb_summary_label)
+        brow = QHBoxLayout()
+        self.kb_search_input = QLineEdit()
+        self.kb_search_input.setPlaceholderText("Buscar na base verificada...")
+        self.btn_kb_search = QPushButton("Buscar")
+        self.btn_kb_reindex = QPushButton("Reindexar")
+        self.btn_kb_reindex.setObjectName("PrimaryBtn")
+        brow.addWidget(self.kb_search_input, 1)
+        brow.addWidget(self.btn_kb_search)
+        brow.addWidget(self.btn_kb_reindex)
+        layout.addLayout(brow)
+        self.kb_results = QPlainTextEdit()
+        self.kb_results.setReadOnly(True)
+        layout.addWidget(self.kb_results, 1)
+        return page
+
+    def _build_web_intelligence(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        title = QLabel("Web Intelligence (Project A.R.I.A.)")
+        title.setProperty("class", "SectionTitle")
+        self.web_status_label = QLabel(
+            "Modo: Offline (local-first) | Provedor: offline | Cache: 0 entradas"
+        )
+        self.web_citation_label = QLabel("Validação de citações: sem pesquisa recente")
+        self.web_history_table = QTableWidget(0, 5)
+        self.web_history_table.setHorizontalHeaderLabels(
+            ["Timestamp", "Consulta", "Status", "Fontes", "Duração (s)"]
+        )
+        self.web_history_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        layout.addWidget(title)
+        layout.addWidget(self.web_status_label)
+        layout.addWidget(self.web_citation_label)
+        layout.addWidget(self.web_history_table, 1)
+        return page
+
+    def _build_benchmark(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel("Intelligence Benchmark (dados reais salvos em benchmarks/results/latest.json)"))
+        self.bench_text = QPlainTextEdit()
+        self.bench_text.setReadOnly(True)
+        layout.addWidget(self.bench_text, 1)
         return page
 
     def _build_hardware(self) -> QWidget:
@@ -317,6 +391,8 @@ class MainWindow(QMainWindow):
         self.btn_confirm_action.clicked.connect(self._on_confirm_action)
         self.btn_reject_action.clicked.connect(self._on_reject_action)
         self.btn_apply_settings.clicked.connect(self._on_apply_settings)
+        self.btn_kb_search.clicked.connect(self._on_kb_search)
+        self.btn_kb_reindex.clicked.connect(self.controller.reindex_knowledge_async)
 
         self.controller.running_changed.connect(self._on_running_changed)
         self.controller.status_updated.connect(self._apply_snapshot)
@@ -345,7 +421,8 @@ class MainWindow(QMainWindow):
         if not text:
             return
         self.chat_input.clear()
-        self.chat_view.append(f"<b style='color:#22c55e'>USUÁRIO:</b> {text}")
+        safe_user = html.escape(text)
+        self.chat_view.append(f"<div style='margin:6px 0;'><b style='color:#22c55e'>USUÁRIO:</b> {safe_user}</div>")
         self._streaming_active = False
         self.controller.send_message_async(text)
 
@@ -360,13 +437,14 @@ class MainWindow(QMainWindow):
 
     def _on_chat_finished(self, reply: str) -> None:
         if not self._streaming_active:
-            self.chat_view.append(f"<b style='color:#38bdf8'>JARVIS:</b> {reply}")
+            rendered = markdown_to_safe_html(reply)
+            self.chat_view.append(f"<div style='margin:6px 0;'><b style='color:#38bdf8'>JARVIS:</b> {rendered}</div>")
         self._streaming_active = False
         self._refresh_memories()
 
     def _on_chat_error(self, error: str) -> None:
         self._streaming_active = False
-        self.chat_view.append(f"<b style='color:#ef4444'>ERRO:</b> {error}")
+        self.chat_view.append(f"<div style='margin:6px 0;'><b style='color:#ef4444'>ERRO:</b> {html.escape(error)}</div>")
 
     def _on_models_updated(self, models: list[str], active: str) -> None:
         self.set_model.blockSignals(True)
@@ -410,6 +488,12 @@ class MainWindow(QMainWindow):
         msg = self.controller.run_command(f"/lembrar {text}")
         self.log_box.appendPlainText(msg)
         self._refresh_memories()
+
+    def _on_kb_search(self) -> None:
+        q = self.kb_search_input.text().strip()
+        if not q:
+            return
+        self.kb_results.setPlainText(self.controller.run_command(f"/conhecimento buscar {q}"))
 
     def _refresh_memories(self) -> None:
         rows = self.controller.list_memories()
@@ -498,6 +582,88 @@ class MainWindow(QMainWindow):
 
         # Diagnostics + Audit
         self.diag_text.setPlainText(snap["diagnostics_text"])
+
+        # Real inference metrics
+        inf = snap.get("inference") or {}
+        if inf.get("samples", 0) > 0:
+            self.card_latency.set_state(
+                f"{inf['last_total_s']}s / {inf['median_s']}s / {inf['p95_s']}s",
+                "online",
+            )
+            ttft_s = f"{inf['last_ttft_s']}s" if inf.get("last_ttft_s") is not None else "n/a"
+            tps_s = f"{inf['last_tps']} tok/s" if inf.get("last_tps") is not None else "n/a"
+            self.card_tps.set_state(f"{ttft_s} | {tps_s}", "online")
+        else:
+            self.card_latency.set_state("Sem dados", "unavailable")
+            self.card_tps.set_state("Sem dados", "unavailable")
+
+        # Knowledge Engine
+        kb = snap.get("knowledge") or {}
+        docs = kb.get("documents", 0)
+        chunks = kb.get("chunks", 0)
+        err_docs = kb.get("error_documents", 0)
+        self.card_kb.set_state(
+            f"{docs} docs / {chunks} trechos",
+            "online" if docs > 0 and err_docs == 0 else ("error" if err_docs > 0 else "unavailable"),
+        )
+        cats = ", ".join(kb.get("categories") or []) or "nenhuma"
+        self.kb_summary_label.setText(
+            f"Docs: {docs} (erros: {err_docs}) | Trechos: {chunks} | "
+            f"FTS5: {'ativo' if kb.get('fts5_enabled') else 'fallback'} | "
+            f"Embeddings: {'sim' if kb.get('embeddings_enabled') else 'não'} | "
+            f"Categorias: {cats} | Última indexação: {kb.get('last_indexed_at') or 'nunca'}"
+        )
+
+        # Web Intelligence
+        wi = snap.get("web_intelligence") or {}
+        wi_enabled = bool(wi.get("enabled"))
+        wi_provider = wi.get("provider") or "offline"
+        wi_cache = wi.get("cache") or {}
+        self.web_status_label.setText(
+            f"Modo: {'Online' if wi_enabled else 'Offline (local-first)'} | "
+            f"Provedor: {wi_provider} | "
+            f"Último status: {wi.get('last_status', 'idle')} | "
+            f"Cache: {wi_cache.get('entries', 0)} (hits={wi_cache.get('hits', 0)}, misses={wi_cache.get('misses', 0)})"
+        )
+        cit = wi.get("last_citation")
+        if isinstance(cit, dict):
+            self.web_citation_label.setText(
+                f"Validação de citações: status={cit.get('status')} | "
+                f"precisão={cit.get('precision')} | cobertura={cit.get('coverage')} | "
+                f"quebradas={cit.get('broken_ids', [])}"
+            )
+        else:
+            self.web_citation_label.setText("Validação de citações: nenhuma fonte citada recentemente")
+        wi_rows = wi.get("history") or []
+        self.web_history_table.setRowCount(len(wi_rows))
+        for i, row in enumerate(wi_rows):
+            self.web_history_table.setItem(i, 0, QTableWidgetItem(str(row.get("timestamp", ""))))
+            self.web_history_table.setItem(i, 1, QTableWidgetItem(str(row.get("query", ""))))
+            self.web_history_table.setItem(i, 2, QTableWidgetItem(str(row.get("status", ""))))
+            self.web_history_table.setItem(i, 3, QTableWidgetItem(str(row.get("sources", 0))))
+            self.web_history_table.setItem(i, 4, QTableWidgetItem(str(row.get("latency_s", 0.0))))
+
+        # Benchmark summary
+        bench = snap.get("benchmark")
+        if bench and isinstance(bench.get("summaries"), dict):
+            meta = bench.get("metadata") or {}
+            lines = [
+                f"Label: {meta.get('label', '?')} | Data: {meta.get('timestamp', '?')}",
+                f"Dataset: v{meta.get('dataset_version', '?')} | RAG: {meta.get('use_rag')} | Router: {meta.get('use_router')}",
+                f"Ollama: {meta.get('ollama_version', '?')} | Commit: {meta.get('git_commit', '?')}",
+                "",
+            ]
+            for model_name, s in bench["summaries"].items():
+                lines.append(
+                    f"Modelo: {model_name}\n"
+                    f"  Accuracy: {s.get('accuracy')} (dev={s.get('dev_accuracy')}, val={s.get('val_accuracy')})\n"
+                    f"  Hallucination rate: {s.get('hallucination_rate')} | Retrieval recall: {s.get('retrieval_recall')}\n"
+                    f"  Warm mediana: {s.get('warm_latency_median_s')}s | p95: {s.get('warm_latency_p95_s')}s\n"
+                    f"  TTFT mediana: {s.get('ttft_median_s')}s | tok/s mediana: {s.get('tokens_per_sec_median')}\n"
+                )
+            self.bench_text.setPlainText("\n".join(lines))
+        else:
+            self.bench_text.setPlainText("Nenhum resultado de benchmark salvo ainda.")
         audit = snap["audit_rows"]
         self.audit_table.setRowCount(len(audit))
         for r, row in enumerate(audit):
@@ -509,5 +675,6 @@ class MainWindow(QMainWindow):
             self.audit_table.setItem(r, 5, QTableWidgetItem(str(row["duration_ms"])))
 
     def closeEvent(self, event) -> None:
+        self._status_timer.stop()
         self.controller.stop_core()
         super().closeEvent(event)

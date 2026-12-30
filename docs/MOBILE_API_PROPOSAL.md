@@ -1,7 +1,7 @@
 # Proposta Técnica — Futura Integração Mobile (Fase 11.4)
 
 > [!IMPORTANT]
-> Este documento é uma **proposta arquitetural**, não uma funcionalidade implementada. Nenhum servidor HTTP/WebSocket público foi criado.
+> A fundação local REST/JSON foi implementada em `api/server.py` (stdlib, `127.0.0.1` por padrão, Bearer token com `hmac.compare_digest`, limite de 64 KB). O aplicativo mobile em si e a camada TLS/VPN remota ainda **não** foram construídos.
 
 ## Princípios obrigatórios
 1. **Nunca** expor a porta TCP `8765` da ESP32 nem o Ollama (`11434`) diretamente à internet.

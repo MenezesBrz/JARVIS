@@ -89,6 +89,9 @@ class ToolOrchestrator:
         with self._lock:
             req = self._pending.pop(request_id, None)
         if req is None:
+            self._registry.record_decision(
+                request_id[:40] or "empty", "user", "unknown", "rejected_unknown_request"
+            )
             return OrchestrationResult(
                 status="rejected",
                 message="Solicitação de ação não encontrada ou já processada.",
@@ -101,6 +104,9 @@ class ToolOrchestrator:
         with self._lock:
             req = self._pending.pop(request_id, None)
         if req is None:
+            self._registry.record_decision(
+                request_id[:40] or "empty", "user", "unknown", "rejected_unknown_request"
+            )
             return OrchestrationResult(
                 status="rejected",
                 message="Solicitação de ação não encontrada ou já processada.",

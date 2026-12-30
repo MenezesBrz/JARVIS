@@ -2,7 +2,7 @@
 
 Assistente pessoal independente em Python + Ollama (modelo local) + SQLite, com ponte de hardware para ESP32 central.
 
-**Estado real:** conversa, histórico, memória persistente, diagnóstico de modelos Ollama, streaming opcional, registro de ferramentas com classes de permissão e simulador completo de ESP32 funcionam e têm testes automatizados. A camada de hardware foi validada **apenas com simuladores**; o firmware modularizado v0.2.0 **não foi compilado nesta revisão** (sem `g++`/PlatformIO neste ambiente) e **nunca rodou em placa física**. Não há voz, interface gráfica, internet nem execução autônoma de ferramentas pela IA.
+**Estado real (J.A.R.V.I.S. 2.2):** conversa, histórico, memória persistente SQLite v2 (WAL), **Knowledge Engine v2 com SQLite FTS5/BM25 e indexação incremental**, **roteamento determinístico seguro** (matemática AST e data/hora), diagnóstico de modelos Ollama, streaming NDJSON opcional com filtro `<think>` e métricas reais (`TTFT`, `tok/s`), **Desktop Command Center em PySide6** (`dist_2_2\JARVISCommandCenter\JARVISCommandCenter.exe`), **fundação local da Mobile API** (`api/server.py`), registro de ferramentas com classes de permissão/auditoria e simulador completo de ESP32 funcionam e têm testes automatizados. O firmware `v0.2.0` (`esp32dev`) **compila com sucesso** via PlatformIO (`0` erros, `0` avisos), mas **nunca rodou em placa física**. A camada de voz é modular/mockada (sem backends de áudio instalados) e a IA **não** executa ações físicas automaticamente.
 
 ## Arquitetura
 
@@ -11,6 +11,8 @@ main.py (terminal Rich)
   └── core/assistant.py (orquestração, comandos, segurança de entrada/saída)
         ├── core/ai_engine.py (AIProvider: Ollama | simulado | Anthropic)
         ├── core/model_manager.py (disponibilidade, modelos e metadados Ollama)
+        ├── core/knowledge.py (Knowledge Engine v2: SQLite FTS5/BM25 incremental + anti-injection)
+        ├── core/deterministic.py (aritmética segura via AST, porcentagem, data/hora)
         ├── core/conversation.py (sessão e orçamento de contexto)
         ├── core/system_prompt.py (identidade e capacidades dinâmicas)
         ├── core/memory_analyzer.py (sugestões sem falsos positivos em perguntas)
@@ -53,6 +55,7 @@ Não é preciso chave de API para usar o Ollama. Credenciais da Anthropic são i
 | `/memoria buscar <termo>` | busca por palavras-chave e categoria |
 | `/memoria exportar` | exporta memórias em JSON dentro de `data/` |
 | `/memoria backup` | cria backup consistente do SQLite em `data/` |
+| `/conhecimento status\|listar\|buscar\|categorias\|reindexar\|remover` | gerencia o Knowledge Engine FTS5 (`remover` exige `confirmar`) |
 | `/esquecer <n>` | apaga a memória e reinicia a sessão em transação atômica |
 | `/pendente`, `/confirmar`, `/cancelar` | gerencia sugestão de memória |
 | `/limpar` | inicia nova sessão sem apagar o histórico salvo |
@@ -86,3 +89,4 @@ Os testes Python não exigem Ollama, internet, chave de API nem ESP32 física. O
 - [Inventário de hardware](docs/HARDWARE_INVENTORY.md) | [Plano de pinagem](docs/PINOUT_PLAN.md) | [Compatibilidade](docs/HARDWARE_COMPATIBILITY.md) | [Roteiro de hardware](docs/HARDWARE_INTEGRATION_ROADMAP.md)
 - [Segurança](docs/SECURITY.md) | [Revisão de segurança](docs/SECURITY_REVIEW.md) | [Testes](docs/TESTING.md) | [Relatório de testes](docs/TESTING_REPORT.md) | [Ambiente de desenvolvimento](docs/DEVELOPMENT_SETUP.md) | [Instalação](docs/INSTALLATION_GUIDE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) | [Roadmap](docs/ROADMAP.md)
 - [Integração física](docs/HARDWARE_INTEGRATION.md) | [Interface de voz](docs/VOICE_INTERFACE.md) | [Desktop Command Center](docs/DESKTOP_APPLICATION.md) | [Changelog](CHANGELOG.md)
+- **J.A.R.V.I.S. 2.2:** [Knowledge Engine](docs/KNOWLEDGE_ENGINE.md) | [Benchmark](docs/BENCHMARK.md) | [Auditoria 2.2](docs/AUDITORIA_2.2.md) | [Progresso 2.2](docs/PROGRESSO_2.2.md) | [Relatório Final 2.2](docs/RELATORIO_FINAL_2.2.md)

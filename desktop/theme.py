@@ -24,12 +24,14 @@ QMainWindow, QWidget {
     border-right: 1px solid #1e293b;
 }
 #BrandTitle {
+    background: transparent;
     color: #38bdf8;
     font-size: 16pt;
     font-weight: 700;
     letter-spacing: 3px;
 }
 #BrandSubtitle {
+    background: transparent;
     color: #64748b;
     font-size: 8pt;
 }
@@ -59,12 +61,14 @@ QFrame.Card {
     padding: 10px;
 }
 QLabel.CardTitle {
+    background: transparent;
     color: #94a3b8;
     font-size: 8.5pt;
     font-weight: 600;
     text-transform: uppercase;
 }
 QLabel.CardValue {
+    background: transparent;
     color: #f8fafc;
     font-size: 13pt;
     font-weight: 600;

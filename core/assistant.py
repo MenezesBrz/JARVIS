@@ -4,22 +4,31 @@
 from datetime import datetime
 import json
 import logging
+import math
 import re
 import sqlite3
+import statistics
 import threading
 import unicodedata
 import uuid
 from collections.abc import Callable
 
-from config import Settings
-from core.ai_engine import AIError, AIProvider, TokenCallback
+from config import BASE_DIR, Settings
+from core.ai_engine import AICancelledError, AIError, AIProvider, TokenCallback
 from core.conversation import Conversation
+from core.deterministic import try_deterministic_answer
+from core.knowledge import LocalKnowledgeBase
 from core.memory_analyzer import MemoryAnalyzer
 from core.model_manager import ModelManager
+from core.presentation import classify_presentation
 from core.system_prompt import build_system_prompt
 from memory.memory_manager import MemoryManager
 from memory.memory_suggestions import MemorySuggestions
 from tools.hardware_actions import HardwareCommands
+from web_intelligence.citations import associate_and_cite
+from web_intelligence.orchestrator import ResearchOrchestrator, classify_route
+from web_intelligence.search import create_search_provider
+from web_intelligence.verification import EvidenceItem
 
 
 MAX_MEMORY_CHARS = 1000
@@ -127,6 +136,14 @@ class Assistant:
 
         self.memory_analyzer = MemoryAnalyzer()
         self.memory_suggestions = MemorySuggestions(memory)
+        self.knowledge = LocalKnowledgeBase(BASE_DIR)
+        self.research = ResearchOrchestrator(
+            create_search_provider(settings),
+            max_search_results=settings.web_max_results,
+            timeout_s=settings.web_timeout,
+        )
+        self.last_context_breakdown: dict | None = None
+        self.last_citation_report: dict | None = None
         self._hardware_commands = HardwareCommands(hardware)
 
         self._commands: dict[str, tuple[Callable[[str], str], str]] = {
@@ -138,6 +155,8 @@ class Assistant:
             "/lembrar": (self._remember, "<texto> guarda uma informação"),
             "/memorias": (self._list_memories, "mostra o que está guardado"),
             "/memoria": (self._memory_command, "buscar <termo> | exportar | backup"),
+            "/conhecimento": (self._knowledge_command, "status | listar | buscar <termo> | categorias | reindexar | remover <nome> confirmar"),
+            "/pesquisa": (self._research_command, "status | historico"),
             "/esquecer": (self._forget, "<número> apaga uma memória"),
             "/pendente": (self._pending, "mostra a sugestão de memória"),
             "/confirmar": (self._confirm, "salva a sugestão pendente"),
@@ -156,16 +175,99 @@ class Assistant:
         user_text = _valid_utf8(user_text)
 
         with self._lock:
+            # Tarefas determinísticas (aritmética segura via AST, data/hora local)
+            # não devem depender de chute do modelo.
+            det = try_deterministic_answer(user_text)
+            if det is not None:
+                tool_name, reply = det
+                self.logger.info("Roteamento determinístico: %s", tool_name)
+                try:
+                    self.memory.save_exchange(
+                        self.conversation.session_id,
+                        user_text,
+                        reply,
+                    )
+                except sqlite3.Error:
+                    self.logger.exception("Não foi possível salvar o histórico")
+                    return reply + "\n\n(aviso: esta troca não foi salva no histórico)"
+                self.conversation.add_exchange(user_text, reply)
+                if on_token is not None:
+                    on_token(reply)
+                return reply
+
+            presentation = classify_presentation(user_text)
+            memories = self.memory.facts_for_prompt(user_text)
+            # Evita poluir saudações simples com trechos RAG irrelevantes.
+            knowledge_hits = (
+                []
+                if presentation.kind == "conversational" and len(user_text.split()) <= 3
+                else self.knowledge.search_hits(user_text)
+            )
+            knowledge_texts = [h.format_for_prompt() for h in knowledge_hits]
+            evidence_items: list[EvidenceItem] = [
+                EvidenceItem(
+                    source_id=idx,
+                    title=f"{h.source} > {h.heading}",
+                    url=h.source,
+                    domain="local",
+                    content=h.content,
+                    source_type="local",
+                    source_category=h.category,
+                    is_primary=True,
+                )
+                for idx, h in enumerate(knowledge_hits, 1)
+            ]
+            route = classify_route(user_text, web_enabled=self.research.web_enabled)
+            if route in {"live_web", "hybrid"}:
+                web_report = self.research.research(
+                    user_text,
+                    language=self._settings.web_language,
+                    cancel_event=cancel_event,
+                )
+                if web_report.status == "ok" and web_report.evidence is not None:
+                    base_id = len(evidence_items) + 1
+                    for offset, witem in enumerate(web_report.evidence.items):
+                        remapped = EvidenceItem(
+                            source_id=base_id + offset,
+                            title=witem.title,
+                            url=witem.url,
+                            domain=witem.domain,
+                            content=witem.content,
+                            source_type="web",
+                            source_category=witem.source_category,
+                            is_primary=witem.is_primary,
+                            published_at=witem.published_at,
+                            retrieved_at=witem.retrieved_at,
+                            content_hash=witem.content_hash,
+                            risk_level=witem.risk_level,
+                        )
+                        evidence_items.append(remapped)
+                        knowledge_texts.append(f"[{remapped.title}] {remapped.content}")
+
             system = build_system_prompt(
-                self.memory.facts_for_prompt(user_text),
+                memories,
                 capabilities=(
                     self.hardware.capabilities() if self.hardware else None
                 ),
                 provider_name=self.provider.name,
+                knowledge=knowledge_texts,
+                presentation_hint=presentation.prompt_hint,
             )
             messages = self.conversation.context_with(
                 user_text, self._history_budget(system)
             )
+            history_chars = sum(len(m["content"]) for m in messages[:-1])
+            self.last_context_breakdown = {
+                "route": route,
+                "system_chars": len(system),
+                "memory_items": len(memories),
+                "memory_chars": sum(len(x) for x in memories),
+                "knowledge_items": len(knowledge_texts),
+                "knowledge_chars": sum(len(x) for x in knowledge_texts),
+                "history_chars": history_chars,
+                "question_chars": len(user_text),
+                "num_ctx": self._settings.ollama_num_ctx if self._settings.provider == "ollama" else None,
+            }
 
             try:
                 if on_token is not None or cancel_event is not None:
@@ -177,6 +279,9 @@ class Assistant:
                     )
                 else:
                     reply = self.provider.generate(system, messages)
+            except AICancelledError:
+                self.logger.info("Geração cancelada pelo usuário.")
+                raise
             except AIError as error:
                 cause = error.__cause__
                 self.logger.error(
@@ -187,6 +292,20 @@ class Assistant:
                 raise
 
             reply = CONTROL_CHARS.sub("", _valid_utf8(reply))
+            if evidence_items:
+                cit_result = associate_and_cite(reply, evidence_items)
+                reply = cit_result.answer
+                cit_report = cit_result.validation
+                self.last_citation_report = {
+                    "status": cit_report.status,
+                    "precision": cit_report.citation_precision,
+                    "coverage": cit_report.citation_coverage,
+                    "valid_ids": list(cit_report.valid_ids),
+                    "broken_ids": list(cit_report.broken_ids),
+                    "unsupported_claims": len(cit_result.unsupported_claims),
+                }
+            else:
+                self.last_citation_report = None
 
             # Primeiro o banco, depois a RAM: assim os dois nunca divergem.
             try:
@@ -444,6 +563,103 @@ class Assistant:
             self.memory.backup(backup_path)
             return f"Backup do banco salvo em {backup_path}."
         return "Uso: /memoria buscar <termo> | exportar | backup"
+
+    def inference_summary(self) -> dict:
+        """Resume métricas reais de inferência do provedor (sem inventar números)."""
+        history = list(getattr(self.provider, "metrics_history", ()))
+        last = getattr(self.provider, "last_metrics", None)
+        if not history:
+            return {
+                "samples": 0,
+                "last_total_s": None,
+                "median_s": None,
+                "p95_s": None,
+                "last_ttft_s": None,
+                "last_tps": None,
+            }
+        totals = sorted(m.total_s for m in history)
+        k = (len(totals) - 1) * 0.95
+        lo, hi = math.floor(k), math.ceil(k)
+        p95 = totals[int(k)] if lo == hi else totals[lo] + (totals[hi] - totals[lo]) * (k - lo)
+        return {
+            "samples": len(totals),
+            "last_total_s": last.total_s if last else totals[-1],
+            "median_s": round(statistics.median(totals), 3),
+            "p95_s": round(p95, 3),
+            "last_ttft_s": last.ttft_s if last else None,
+            "last_tps": last.tokens_per_sec if last else None,
+        }
+
+    def _research_command(self, argument: str) -> str:
+        sub = _normalize_ascii(argument.split(maxsplit=1)[0]) if argument else "status"
+        if sub == "historico":
+            items = self.research.history()
+            if not items:
+                return "Nenhuma pesquisa web realizada nesta sessão."
+            return "Histórico de pesquisas:\n" + "\n".join(
+                f"  - [{r.status}] {r.query} ({r.provider}, {r.extracted_count} pág., {r.latency_s}s)"
+                for r in items[:10]
+            )
+        st = self.research.status()
+        cache = st["cache"]
+        return (
+            "Web Intelligence (Project A.R.I.A.)\n"
+            f"  Modo online: {'ativo' if st['enabled'] else 'desativado (local-first)'}\n"
+            f"  Provedor: {st['provider']}\n"
+            f"  Cache: {cache['entries']} entradas (hits={cache['hits']}, misses={cache['misses']})\n"
+            f"  Pesquisas nesta sessão: {st['history_count']}\n"
+            f"  Último status: {st['last_status']}"
+        )
+
+    def _knowledge_command(self, argument: str) -> str:
+        parts = argument.split(maxsplit=1)
+        sub = _normalize_ascii(parts[0]) if parts else "status"
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        if sub == "status":
+            st = self.knowledge.status()
+            return (
+                f"Base de Conhecimento (Knowledge Engine)\n"
+                f"  Documentos indexados: {st['documents']} (erros: {st['error_documents']})\n"
+                f"  Trechos (chunks): {st['chunks']}\n"
+                f"  Categorias: {', '.join(st['categories']) or 'nenhuma'}\n"
+                f"  Busca FTS5/BM25: {'ativa' if st['fts5_enabled'] else 'fallback lexical'}\n"
+                f"  Embeddings: {'ativos' if st['embeddings_enabled'] else 'desativados'}\n"
+                f"  Última indexação: {st['last_indexed_at'] or 'nunca'}"
+            )
+        if sub == "categorias":
+            return "Categorias disponíveis: " + ", ".join(self.knowledge.categories())
+        if sub == "listar":
+            docs = self.knowledge.list_documents()
+            if not docs:
+                return "Nenhum documento indexado."
+            return "Documentos indexados:\n" + "\n".join(
+                f"  - {d['source']} [{d['category']}] v{d['version']} ({d['chunks']} trechos, {d['status']})"
+                for d in docs
+            )
+        if sub == "buscar":
+            if not rest:
+                return "Uso: /conhecimento buscar <termo>"
+            hits = self.knowledge.search_hits(rest)
+            if not hits:
+                return "Nenhuma evidência suficiente encontrada na base."
+            return "Trechos encontrados:\n" + "\n".join(
+                f"  - ({h.score}) {h.format_for_prompt()}" for h in hits
+            )
+        if sub == "reindexar":
+            stats = self.knowledge.reindex()
+            return (
+                f"Reindexação incremental concluída: +{stats.added} novos, "
+                f"~{stats.updated} atualizados, ={stats.unchanged} inalterados, "
+                f"-{stats.removed} removidos, {stats.duplicates_skipped} duplicados, "
+                f"{stats.errors} erros."
+            )
+        if sub == "remover":
+            tokens = rest.rsplit(maxsplit=1)
+            if len(tokens) != 2 or _normalize_ascii(tokens[1]) != "confirmar":
+                return "Remoção exige confirmação: /conhecimento remover <arquivo> confirmar"
+            ok = self.knowledge.remove_document(tokens[0])
+            return "Documento removido da base." if ok else "Documento não encontrado."
+        return "Uso: /conhecimento status | listar | buscar <termo> | categorias | reindexar | remover <nome> confirmar"
 
     def _remember(self, text: str) -> str:
         if not text:

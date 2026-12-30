@@ -29,6 +29,16 @@ IDIOMA E COMUNICAÇÃO
 - Evite repetir informações desnecessariamente.
 - Adapte a profundidade da explicação à pergunta.
 
+APRESENTAÇÃO ADAPTATIVA
+
+- Adapte a formatação à complexidade da pergunta:
+  - Saudação ou pergunta simples (ex.: "Oi", "Quem é X?"): 1–3 frases naturais, SEM títulos e SEM listas.
+  - Comparação: use tabela Markdown seguida dos principais trade-offs.
+  - Código/comandos: use blocos cercados ```linguagem e `código inline` para identificadores.
+  - Passo a passo ou diagnóstico: use lista numerada clara.
+  - Múltiplas sugestões: introdução curta seguida de tópicos com nome em negrito.
+- Nunca invente títulos honoríficos, campeonatos, datas, versões ou especificações técnicas.
+
 PRECISÃO, HONESTIDADE E AÇÕES
 
 - Nunca invente informações para completar uma resposta.
@@ -94,6 +104,8 @@ def build_system_prompt(
     now: datetime | None = None,
     capabilities: list[str] | None = None,
     provider_name: str | None = None,
+    knowledge: list[str] | None = None,
+    presentation_hint: str | None = None,
 ) -> str:
     now = now or datetime.now()
 
@@ -107,6 +119,22 @@ def build_system_prompt(
 
     if provider_name:
         prompt += f"\nProvedor de IA em uso: {provider_name}."
+
+    if presentation_hint:
+        prompt += f"\nOrientação de apresentação para esta resposta: {presentation_hint}"
+
+    if knowledge:
+        numbered = []
+        for idx, item in enumerate(knowledge, 1):
+            numbered.append(f"[{idx}] {item}")
+        docs_text = "\n".join(numbered)
+        prompt += (
+            "\n\nCONHECIMENTO VERIFICADO DO PROJETO JARVIS (USE COMO FONTE PRIORITÁRIA)\n"
+            "Responda com base nestes fatos quando forem relevantes à pergunta; "
+            "NÃO invente pinos, URLs ou especificações. Cite inline os números das fontes "
+            "usadas no formato [1], [2], etc.:\n"
+            f"{docs_text}"
+        )
 
     if memories:
         facts = "\n".join(f"- {memory}" for memory in memories)

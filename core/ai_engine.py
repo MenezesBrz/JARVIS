@@ -2,11 +2,14 @@
 """Comunicação com a IA. O resto do sistema conhece apenas AIProvider."""
 
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 import json
+import re
 import socket
 import threading
+import time
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -17,6 +20,12 @@ Message = dict[str, str]
 TokenCallback = Callable[[str], None]
 
 _MAX_ERROR_BODY_BYTES = 2048
+_THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
+
+
+def _clean_model_text(text: str) -> str:
+    """Remove blocos internos <think>...</think> que modelos de raciocínio possam emitir."""
+    return _THINK_BLOCK.sub("", text).strip()
 
 
 class AIError(Exception):
@@ -25,6 +34,60 @@ class AIError(Exception):
 
 class AICancelledError(AIError):
     """Geração cancelada pelo usuário antes da conclusão."""
+
+
+@dataclass(frozen=True)
+class InferenceMetrics:
+    """Métricas reais coletadas de uma chamada de inferência."""
+
+    model: str
+    total_s: float
+    ttft_s: float | None = None
+    eval_count: int = 0
+    eval_duration_s: float | None = None
+    load_duration_s: float | None = None
+    tokens_per_sec: float | None = None
+    prompt_eval_count: int = 0
+    streamed: bool = False
+    options_sent: dict | None = None
+
+
+class _ThinkStreamFilter:
+    """Suprime trechos dentro de `<think>...</think>` durante streaming."""
+
+    def __init__(self) -> None:
+        self._in_think = False
+        self._pending = ""
+
+    def feed(self, piece: str) -> str:
+        text = self._pending + piece
+        self._pending = ""
+        out: list[str] = []
+        while text:
+            low = text.lower()
+            if self._in_think:
+                end = low.find("</think>")
+                if end == -1:
+                    # Mantém sufixo curto caso a tag esteja dividida entre chunks.
+                    self._pending = text[-7:] if len(text) > 7 else text
+                    break
+                text = text[end + 8 :].lstrip()
+                self._in_think = False
+            else:
+                start = low.find("<think>")
+                if start == -1:
+                    # Evita vazar "<thi" parcial no final de um chunk.
+                    lt = text.rfind("<")
+                    if lt != -1 and len(text) - lt < 7 and "<think>".startswith(low[lt:]):
+                        out.append(text[:lt])
+                        self._pending = text[lt:]
+                    else:
+                        out.append(text)
+                    break
+                out.append(text[:start])
+                text = text[start + 7 :]
+                self._in_think = True
+        return "".join(out)
 
 
 @dataclass(frozen=True)
@@ -278,6 +341,10 @@ class OllamaProvider(AIProvider):
         self._model = settings.ollama_model
         self._timeout = settings.timeout
         self._num_ctx = settings.ollama_num_ctx
+        self._think = settings.ollama_think
+        self._keep_alive = settings.ollama_keep_alive
+        self.last_metrics: InferenceMetrics | None = None
+        self.metrics_history: deque[InferenceMetrics] = deque(maxlen=50)
         self._options: dict[str, object] = {
             "num_ctx": settings.ollama_num_ctx,
             "num_predict": settings.ollama_num_predict,
@@ -336,11 +403,42 @@ class OllamaProvider(AIProvider):
             "model": self._model,
             "messages": conversation,
             "stream": stream,
+            "keep_alive": self._keep_alive,
             "options": dict(self._options),
         }
+        if not self._think and self._model.lower().startswith("qwen3"):
+            payload["think"] = False
         if response_format is not None:
             payload["format"] = response_format
         return payload
+
+    def _record_metrics(
+        self,
+        *,
+        total_s: float,
+        ttft_s: float | None,
+        meta: dict,
+        streamed: bool,
+    ) -> None:
+        eval_count = int(meta.get("eval_count") or 0) if isinstance(meta.get("eval_count"), (int, float)) else 0
+        eval_dur_ns = int(meta.get("eval_duration") or 0) if isinstance(meta.get("eval_duration"), (int, float)) else 0
+        load_dur_ns = int(meta.get("load_duration") or 0) if isinstance(meta.get("load_duration"), (int, float)) else 0
+        prompt_eval = int(meta.get("prompt_eval_count") or 0) if isinstance(meta.get("prompt_eval_count"), (int, float)) else 0
+        tps = round(eval_count / (eval_dur_ns / 1e9), 2) if eval_count > 0 and eval_dur_ns > 0 else None
+        metric = InferenceMetrics(
+            model=self._model,
+            total_s=round(total_s, 3),
+            ttft_s=round(ttft_s, 3) if ttft_s is not None else None,
+            eval_count=eval_count,
+            eval_duration_s=round(eval_dur_ns / 1e9, 3) if eval_dur_ns > 0 else None,
+            load_duration_s=round(load_dur_ns / 1e9, 3) if load_dur_ns > 0 else None,
+            tokens_per_sec=tps,
+            prompt_eval_count=prompt_eval,
+            streamed=streamed,
+            options_sent=dict(self._options),
+        )
+        self.last_metrics = metric
+        self.metrics_history.append(metric)
 
     def _make_request(self, payload: dict) -> Request:
         return Request(
@@ -395,6 +493,7 @@ class OllamaProvider(AIProvider):
         )
 
     def generate(self, system: str, messages: list[Message]) -> str:
+        t0 = time.monotonic()
         request = self._make_request(
             self._build_payload(system, messages, stream=False)
         )
@@ -418,7 +517,14 @@ class OllamaProvider(AIProvider):
                 "O Ollama devolveu uma resposta inválida."
             ) from e
 
-        return self._parse(result)
+        text = self._parse(result)
+        self._record_metrics(
+            total_s=time.monotonic() - t0,
+            ttft_s=None,
+            meta=result if isinstance(result, dict) else {},
+            streamed=False,
+        )
+        return text
 
     def generate_stream(
         self,
@@ -430,6 +536,11 @@ class OllamaProvider(AIProvider):
         """Lê resposta NDJSON do Ollama em streaming, com cancelamento seguro."""
         if cancel_event and cancel_event.is_set():
             raise AICancelledError("Solicitação cancelada.")
+
+        t0 = time.monotonic()
+        ttft_s: float | None = None
+        think_filter = _ThinkStreamFilter()
+        final_meta: dict = {}
 
         request = self._make_request(
             self._build_payload(system, messages, stream=True)
@@ -473,11 +584,16 @@ class OllamaProvider(AIProvider):
                         piece = message.get("content", "")
                         if piece:
                             chunks.append(piece)
-                            if on_token is not None:
-                                on_token(piece)
+                            visible = think_filter.feed(piece)
+                            if visible:
+                                if ttft_s is None:
+                                    ttft_s = time.monotonic() - t0
+                                if on_token is not None:
+                                    on_token(visible)
 
                     if event.get("done") is True:
                         done = True
+                        final_meta = event
                         if isinstance(event.get("done_reason"), str):
                             done_reason = event["done_reason"]
                         break
@@ -494,7 +610,7 @@ class OllamaProvider(AIProvider):
                 "A resposta do Ollama foi interrompida antes de concluir."
             )
 
-        text = "".join(chunks).strip()
+        text = _clean_model_text("".join(chunks))
         truncated = done_reason == "length"
         if not text:
             if truncated:
@@ -509,6 +625,12 @@ class OllamaProvider(AIProvider):
                 "\n\n*(resposta cortada pelo limite de tokens; "
                 "peça para continuar)*"
             )
+        self._record_metrics(
+            total_s=time.monotonic() - t0,
+            ttft_s=ttft_s,
+            meta=final_meta,
+            streamed=True,
+        )
         return text
 
     def generate_structured(
@@ -562,7 +684,7 @@ class OllamaProvider(AIProvider):
         if result.get("done") is False:
             raise AIError("O Ollama devolveu uma resposta incompleta.")
 
-        text = message["content"].strip()
+        text = _clean_model_text(message["content"])
         truncated = result.get("done_reason") == "length"
 
         if not text:

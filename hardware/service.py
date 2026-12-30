@@ -36,11 +36,13 @@ class HardwareState:
     reconnect_attempts: int = 0
     last_rtt_ms: float | None = None
     last_rx_age_s: float | None = None
+    simulated: bool = False
 
 
 class HardwareService:
-    def __init__(self, link: ConnectionManager):
+    def __init__(self, link: ConnectionManager, *, simulated: bool = False):
         self.link = link
+        self.simulated = simulated
         self.temperature = TemperatureSensor(link)
         self.presence = PresenceSensor(link)
         self.display = Display(link)
@@ -98,9 +100,14 @@ class HardwareService:
             if snap["connected"]
             else tuple(COMMANDS.keys())
         )
+        effective_state = snap["state"]
+        if self.simulated and snap["connected"]:
+            effective_state = "simulated"
+        elif not snap["connected"] and snap["last_error"]:
+            effective_state = "error"
         return HardwareState(
             connected=snap["connected"],
-            state=snap["state"],
+            state=effective_state,
             transport=snap["transport"],
             device_id=str(info.get("device_id", "")) if snap["connected"] else "",
             firmware=str(info.get("firmware", "")) if snap["connected"] else "",
@@ -110,6 +117,7 @@ class HardwareService:
             reconnect_attempts=snap["reconnect_attempts"],
             last_rtt_ms=snap["last_rtt_ms"],
             last_rx_age_s=snap["last_rx_age_s"],
+            simulated=self.simulated,
         )
 
     def diagnostics(self) -> dict:

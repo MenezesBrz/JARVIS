@@ -36,6 +36,14 @@ def test_desktop_startup_core_lifecycle_e_confirmacao(qapp, tmp_path):
         rej = controller.reject_action(res.pending.request_id)
         assert "recusada" in rej
 
+        # Propagação de estados físicos, simulados, desconectados e erro sem reiniciar a UI.
+        for hw_state in ("connected", "simulated", "disconnected", "error"):
+            snap = controller.build_offline_snapshot()
+            snap["running"] = True
+            snap["hardware_state"] = hw_state
+            window._apply_snapshot(snap)
+            assert window.card_hw._value.text() == hw_state.upper()
+
         # Shutdown repetido é seguro e idempotente.
         controller.stop_core()
         controller.stop_core()

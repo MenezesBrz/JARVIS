@@ -12,6 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent
 VALID_PROVIDERS = frozenset({"ollama", "anthropic", "simulado"})
 VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 VALID_HARDWARE_MODES = frozenset({"off", "serial", "wifi"})
+VALID_WEB_PROVIDERS = frozenset({"offline", "searxng"})
 
 
 class ConfigError(Exception):
@@ -27,9 +28,11 @@ class Settings:
     max_tokens: int = 8000
     ollama_num_ctx: int = 4096
     ollama_num_predict: int = 1024
-    ollama_temperature: float | None = None
-    ollama_top_p: float | None = None
-    ollama_repeat_penalty: float | None = None
+    ollama_temperature: float | None = 0.25
+    ollama_top_p: float | None = 0.85
+    ollama_repeat_penalty: float | None = 1.12
+    ollama_think: bool = False
+    ollama_keep_alive: str = "5m"
     ollama_stream: bool = False
     timeout: float = 180.0
     history_limit: int = 40
@@ -43,6 +46,13 @@ class Settings:
     wifi_port: int = 8765
     device_token: str = field(default="", repr=False)
     hardware_timeout: float = 3.0
+    web_enabled: bool = False
+    web_provider: str = "offline"
+    searxng_url: str = ""
+    searxng_engines: str = ""
+    web_language: str = "pt-BR"
+    web_timeout: float = 8.0
+    web_max_results: int = 5
 
     def ollama_base_url(self) -> str:
         """Retorna a URL base do servidor Ollama (sem /api/chat)."""
@@ -186,6 +196,43 @@ def _hardware_options() -> dict:
     }
 
 
+def _web_options() -> dict:
+    """Lê e valida opções de busca web (desativadas por padrão)."""
+    enabled = _bool_option("JARVIS_WEB_ENABLED", Settings.web_enabled)
+    provider = (
+        os.getenv("JARVIS_WEB_PROVIDER", "").strip().lower()
+        or ("searxng" if enabled and os.getenv("JARVIS_SEARXNG_URL", "").strip() else Settings.web_provider)
+    )
+    if provider not in VALID_WEB_PROVIDERS:
+        raise ConfigError(
+            f"JARVIS_WEB_PROVIDER desconhecido: {provider}. Use offline ou searxng."
+        )
+
+    raw_searxng = os.getenv("JARVIS_SEARXNG_URL", "").strip()
+    searxng_url = ""
+    if raw_searxng:
+        searxng_url = _validate_http_url("JARVIS_SEARXNG_URL", raw_searxng)
+    elif enabled and provider == "searxng":
+        raise ConfigError(
+            "Defina JARVIS_SEARXNG_URL ao ativar JARVIS_WEB_ENABLED=true com SearXNG."
+        )
+
+    return {
+        "web_enabled": enabled,
+        "web_provider": provider,
+        "searxng_url": searxng_url,
+        "searxng_engines": os.getenv("JARVIS_SEARXNG_ENGINES", "").strip(),
+        "web_language": os.getenv("JARVIS_WEB_LANGUAGE", "").strip()
+        or Settings.web_language,
+        "web_timeout": _positive_float(
+            "JARVIS_WEB_TIMEOUT", Settings.web_timeout, 0.5, 60.0
+        ),
+        "web_max_results": _positive_int(
+            "JARVIS_WEB_MAX_RESULTS", Settings.web_max_results, 25
+        ),
+    }
+
+
 def load_settings() -> Settings:
     load_dotenv(BASE_DIR / ".env", encoding="utf-8-sig")
 
@@ -241,6 +288,7 @@ def load_settings() -> Settings:
 
     return Settings(
         **_hardware_options(),
+        **_web_options(),
         ollama_url=ollama_url,
         provider=provider,
         ollama_model=_model(
@@ -261,11 +309,20 @@ def load_settings() -> Settings:
         ),
         ollama_num_ctx=num_ctx,
         ollama_num_predict=num_predict,
-        ollama_temperature=_optional_float("JARVIS_OLLAMA_TEMPERATURE", 0.0, 2.0),
-        ollama_top_p=_optional_float("JARVIS_OLLAMA_TOP_P", 0.0, 1.0),
+        ollama_temperature=_optional_float("JARVIS_OLLAMA_TEMPERATURE", 0.0, 2.0)
+        if os.getenv("JARVIS_OLLAMA_TEMPERATURE", "").strip()
+        else Settings.ollama_temperature,
+        ollama_top_p=_optional_float("JARVIS_OLLAMA_TOP_P", 0.0, 1.0)
+        if os.getenv("JARVIS_OLLAMA_TOP_P", "").strip()
+        else Settings.ollama_top_p,
         ollama_repeat_penalty=_optional_float(
             "JARVIS_OLLAMA_REPEAT_PENALTY", 0.5, 2.0
-        ),
+        )
+        if os.getenv("JARVIS_OLLAMA_REPEAT_PENALTY", "").strip()
+        else Settings.ollama_repeat_penalty,
+        ollama_think=_bool_option("JARVIS_OLLAMA_THINK", Settings.ollama_think),
+        ollama_keep_alive=os.getenv("JARVIS_OLLAMA_KEEP_ALIVE", "").strip()
+        or Settings.ollama_keep_alive,
         ollama_stream=_bool_option("JARVIS_OLLAMA_STREAM", Settings.ollama_stream),
         timeout=_positive_float("JARVIS_TIMEOUT", Settings.timeout, 1.0, 600.0),
         history_limit=_positive_int(

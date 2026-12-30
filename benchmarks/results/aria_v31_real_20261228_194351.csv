@@ -1,0 +1,17 @@
+mode,id,split,category,latency_s,error,citation_status,citation_precision,citation_coverage,reply_preview
+A_no_rag_real,V3-01,development,general_knowledge,27.09,,n/a,,,A capital do Brasil é Brasília.
+A_no_rag_real,V3-03,development,general_knowledge,12.294,,n/a,,,"Fotossíntese é um processo biológico fundamental para a vida na Terra, onde as plantas, algas e certos tipos de bactérias convertem luz sola"
+A_no_rag_real,V3-05,development,general_knowledge,3.131,,n/a,,,O símbolo químico para ouro é Au.
+A_no_rag_real,V3-07,development,python,13.265,,n/a,,,"List Comprehension é uma forma concisa de criar listas no Python, especialmente quando você precisa gerar uma nova lista com base em um iter"
+A_no_rag_real,V3-02,validation,general_knowledge,13.838,,n/a,,,"O maior planeta do Sistema Solar é Júpiter. Ele possui cerca de 1,3 milhão de vezes a massa da Terra e sua órbita é a mais distante dos quat"
+A_no_rag_real,V3-04,validation,general_knowledge,14.683,,n/a,,,"A teoria da relatividade geral foi formulada por Albert Einstein, um físico alemão naturalizado americano que viveu de 1879 a 1955. A teoria"
+A_no_rag_real,V3-06,validation,general_knowledge,14.733,,n/a,,,Existem seis continentes na Terra. Eles são:  1. África 2. Antártica 3. América do Sul 4. Europa 5. Ásia 6. Norte-America  É importante nota
+A_no_rag_real,V3-08,validation,python,14.22,,n/a,,,"Em Python, tanto listas quanto tuplas são estruturas mutáveis que podem conter elementos do mesmo tipo ou misturados. No entanto, existem al"
+B_local_rag_real,V3-01,development,general_knowledge,6.617,,valid,1.0,1.0,A capital do Brasil é Brasília [1].  Fontes: [1] 31_OLLAMA_VALIDATION.md > Resultados reais executados — 31_OLLAMA_VALIDATION.md
+B_local_rag_real,V3-03,development,general_knowledge,12.595,,n/a,,,"Fotossíntese é um processo biológico fundamental que ocorre principalmente nas plantas, algas e alguns protistaes, onde esses organismos uti"
+B_local_rag_real,V3-05,development,general_knowledge,2.814,,n/a,,,O símbolo químico para ouro é Au.
+B_local_rag_real,V3-07,development,python,17.965,,valid,1.0,0.3333,List comprehensions são uma maneira eficiente de criar listas em Python [1]. Elas geralmente consistem em um único expressão ou bloco de cód
+B_local_rag_real,V3-02,validation,general_knowledge,14.805,,missing,0.0,0.0,"O maior planeta do Sistema Solar é Júpiter. Ele tem cerca de 1.321 vezes a massa da Terra e sua rotação causa fortes ventos na atmosfera, qu"
+B_local_rag_real,V3-04,validation,general_knowledge,19.338,,missing,0.0,0.0,A teoria da relatividade geral foi formulada por Albert Einstein. Ele publicou sua primeira versão (relatividade especial) em 1905 e sua seg
+B_local_rag_real,V3-06,validation,general_knowledge,14.258,,missing,0.0,0.0,"Na Terra existem 7 continentes reconhecidos internacionalmente: África, Antártica, América do Norte, América do Sul, Europa e Oceania (que i"
+B_local_rag_real,V3-08,validation,python,15.681,,missing,0.0,0.0,"Em Python, listas e tuplas são ambos tipos de sequências imutáveis que podem ser usadas para armazenar coleções de elementos. No entanto, ex"

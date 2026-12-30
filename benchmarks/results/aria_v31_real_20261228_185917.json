@@ -1,0 +1,246 @@
+{
+  "metadata": {
+    "timestamp": "2026-12-28T21:59:17+00:00",
+    "dataset": "dataset_v3.json",
+    "dataset_sha256": "0ca4fd1d6c78da213ff4ecfed213ed12597d569c9b9a2204fc6caa38f432d6c1",
+    "model": "qwen2.5:3b",
+    "num_predict": 64,
+    "note": "A/B executados com Ollama real (amostra estratificada dev/val); C/D marcados BLOCKED_NO_SEARXNG (sem mocks)."
+  },
+  "summaries": {
+    "A_no_rag_real": {
+      "status": "executed_real_ollama",
+      "model": "qwen2.5:3b",
+      "questions": 8,
+      "dev_questions": 4,
+      "val_questions": 4,
+      "median_latency_s": 9.987,
+      "p95_latency_s": 10.348,
+      "median_tokens_per_sec": 6.63,
+      "error_rate": 0.0,
+      "citation_checks": 0,
+      "citation_valid_rate": null,
+      "citation_precision_avg": null,
+      "citation_coverage_avg": null,
+      "broken_citations": 0
+    },
+    "B_local_rag_real": {
+      "status": "executed_real_ollama",
+      "model": "qwen2.5:3b",
+      "questions": 8,
+      "dev_questions": 4,
+      "val_questions": 4,
+      "median_latency_s": 10.846,
+      "p95_latency_s": 14.781,
+      "median_tokens_per_sec": 6.65,
+      "error_rate": 0.0,
+      "citation_checks": 6,
+      "citation_valid_rate": 0.0,
+      "citation_precision_avg": 0.0,
+      "citation_coverage_avg": 0.0,
+      "broken_citations": 0
+    },
+    "C_live_web_real": {
+      "status": "BLOCKED_NO_SEARXNG",
+      "reason": "Nenhuma instância SearXNG ativa em 127.0.0.1:8080."
+    },
+    "D_hybrid_real": {
+      "status": "BLOCKED_NO_SEARXNG",
+      "reason": "Nenhuma instância SearXNG ativa em 127.0.0.1:8080."
+    }
+  },
+  "rows": [
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-01",
+      "split": "development",
+      "category": "general_knowledge",
+      "latency_s": 8.472,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "A capital do Brasil é Brasília."
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-03",
+      "split": "development",
+      "category": "general_knowledge",
+      "latency_s": 9.553,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "Fotossíntese é um processo biológico fundamental que ocorre principalmente nas plantas, algas e algumas bactérias de ar livre. Ela consiste "
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-05",
+      "split": "development",
+      "category": "general_knowledge",
+      "latency_s": 2.978,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "O símbolo químico para o ouro é Au."
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-07",
+      "split": "development",
+      "category": "python",
+      "latency_s": 10.31,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "List Comprehension é uma maneira concisa de criar listas no Python, especialmente quando você precisa gerar uma nova lista a partir de um it"
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-02",
+      "split": "validation",
+      "category": "general_knowledge",
+      "latency_s": 9.795,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "O maior planeta do Sistema Solar é Júpiter. Ele tem uma massa aproximadamente 318 vezes superior à Terra e sua circunferência orbital é cerc"
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-04",
+      "split": "validation",
+      "category": "general_knowledge",
+      "latency_s": 10.179,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "A teoria da relatividade geral foi formulada por Albert Einstein, um físico alemão que viveu na década de 1910. Esta é uma das maiores contr"
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-06",
+      "split": "validation",
+      "category": "general_knowledge",
+      "latency_s": 10.281,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "Existem seis continentes na Terra:  1. África 2. Antártica 3. América do Sul 4. Europa 5. Ásia 6. África  É importante notar que a América d"
+    },
+    {
+      "mode": "A_no_rag_real",
+      "id": "V3-08",
+      "split": "validation",
+      "category": "python",
+      "latency_s": 10.368,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "Em Python, tanto listas quanto tuplas são estruturas mutáveis que podem ser usadas para armazenar coleções de itens. No entanto, há algumas "
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-01",
+      "split": "development",
+      "category": "general_knowledge",
+      "latency_s": 5.069,
+      "error": "",
+      "citation_status": "missing",
+      "citation_precision": 0.0,
+      "citation_coverage": 0.0,
+      "reply_preview": "A capital do Brasil é Brasília.  Fontes: [1] 31_OLLAMA_VALIDATION.md > Resultados reais executados — 31_OLLAMA_VALIDATION.md"
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-03",
+      "split": "development",
+      "category": "general_knowledge",
+      "latency_s": 10.416,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "Fotossíntese é um processo biológico fundamental para a vida na Terra, especialmente para as plantas e algumas bactérias. Ela ocorre princip"
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-05",
+      "split": "development",
+      "category": "general_knowledge",
+      "latency_s": 2.347,
+      "error": "",
+      "citation_status": "n/a",
+      "citation_precision": null,
+      "citation_coverage": null,
+      "reply_preview": "O símbolo químico do ouro é Au."
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-07",
+      "split": "development",
+      "category": "python",
+      "latency_s": 14.573,
+      "error": "",
+      "citation_status": "missing",
+      "citation_precision": 0.0,
+      "citation_coverage": 0.0,
+      "reply_preview": "Criar uma list comprehension em Python é uma maneira eficiente de gerar e armazenar elementos em uma lista. List comprehensions são geralmen"
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-02",
+      "split": "validation",
+      "category": "general_knowledge",
+      "latency_s": 12.547,
+      "error": "",
+      "citation_status": "missing",
+      "citation_precision": 0.0,
+      "citation_coverage": 0.0,
+      "reply_preview": "O maior planeta do Sistema Solar é Júpiter. Ele possui uma massa aproximadamente 318 vezes superior à Terra e sua circunferência orbital é c"
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-04",
+      "split": "validation",
+      "category": "general_knowledge",
+      "latency_s": 11.276,
+      "error": "",
+      "citation_status": "missing",
+      "citation_precision": 0.0,
+      "citation_coverage": 0.0,
+      "reply_preview": "A teoria da relatividade geral foi formulada por Albert Einstein. Ele publicou essa teoria em 1915, que expandiu e unificou suas ideias inic"
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-06",
+      "split": "validation",
+      "category": "general_knowledge",
+      "latency_s": 9.436,
+      "error": "",
+      "citation_status": "missing",
+      "citation_precision": 0.0,
+      "citation_coverage": 0.0,
+      "reply_preview": "Existem seis continentes na Terra. Eles são: África, Antártica, América do Sul, Europa, Ásia e Oceania (que inclui a Austrália e o Pacífico)"
+    },
+    {
+      "mode": "B_local_rag_real",
+      "id": "V3-08",
+      "split": "validation",
+      "category": "python",
+      "latency_s": 14.893,
+      "error": "",
+      "citation_status": "missing",
+      "citation_precision": 0.0,
+      "citation_coverage": 0.0,
+      "reply_preview": "Em Python, tanto listas quanto tuplas são coleções imutáveis de elementos que podem ser iterados (iteráveis). No entanto, há algumas diferen"
+    }
+  ]
+}

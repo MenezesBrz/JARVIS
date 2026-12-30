@@ -1,5 +1,6 @@
 """Controlador do Desktop Command Center — orquestra o JARVIS Core real."""
 from dataclasses import replace
+import json
 import logging
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
-from config import ConfigError, Settings, load_settings
+from config import BASE_DIR, ConfigError, Settings, load_settings
 from core.ai_engine import AICancelledError, AIError, create_provider
 from core.assistant import Assistant
 from core.model_manager import ModelManager
@@ -121,7 +122,7 @@ class JarVisController(QObject):
             self._database = database
             self._hardware = hardware
             self._assistant = assistant
-            self._registry = build_inventory_registry(hardware, simulated=False)
+            self._registry = build_inventory_registry(hardware, simulated=bool(getattr(hardware, "simulated", False)))
             self._orchestrator = self._build_orchestrator(assistant)
 
         self.log_message.emit("INFO", f"Core iniciado ({provider.name}).")
@@ -216,7 +217,69 @@ class JarVisController(QObject):
             "diagnostics_text": "Core desligado.",
             "audit_rows": [],
             "pending_count": 0,
+            "inference": {
+                "samples": 0,
+                "last_total_s": None,
+                "median_s": None,
+                "p95_s": None,
+                "last_ttft_s": None,
+                "last_tps": None,
+            },
+            "knowledge": {
+                "documents": 0,
+                "error_documents": 0,
+                "chunks": 0,
+                "categories": [],
+                "fts5_enabled": False,
+                "embeddings_enabled": False,
+                "last_indexed_at": None,
+            },
+            "benchmark": self.load_latest_benchmark(),
+            "web_intelligence": {
+                "enabled": bool(self.settings.web_enabled),
+                "provider": self.settings.web_provider,
+                "online": False,
+                "cache": {"entries": 0, "hits": 0, "misses": 0},
+                "history_count": 0,
+                "last_query": "",
+                "last_status": "offline",
+                "last_extracted": 0,
+                "last_latency_s": 0.0,
+                "history": [],
+                "last_citation": None,
+            },
         }
+
+    @staticmethod
+    def load_latest_benchmark() -> dict | None:
+        path = BASE_DIR / "benchmarks" / "results" / "latest.json"
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def reindex_knowledge_async(self) -> None:
+        assistant = self._assistant
+        if assistant is None:
+            self.log_message.emit("WARNING", "Inicie o Core antes de reindexar a base.")
+            return
+
+        def _worker():
+            try:
+                stats = assistant.knowledge.reindex()
+                self.log_message.emit(
+                    "INFO",
+                    f"Knowledge Engine: +{stats.added} novos, ~{stats.updated} atualizados, "
+                    f"={stats.unchanged} inalterados, -{stats.removed} removidos, {stats.errors} erros.",
+                )
+                self.refresh_status_async()
+            except Exception as error:
+                self.log_message.emit("ERROR", f"Erro ao reindexar base: {error}")
+
+        self._spawn_worker(_worker)
 
     def refresh_status_async(self) -> None:
         if self._stop_event.is_set() and self._assistant is None:
@@ -234,7 +297,8 @@ class JarVisController(QObject):
             sys_snap = assistant.system_status()
             if self._stop_event.is_set() or self._assistant is not assistant:
                 return
-            self._registry = build_inventory_registry(self._hardware, simulated=False)
+            is_sim = bool(getattr(self._hardware, "simulated", False))
+            self._registry = build_inventory_registry(self._hardware, simulated=is_sim)
             ollama = sys_snap["ollama"]
             db = sys_snap["database"]
             hw = sys_snap["hardware"]
@@ -275,6 +339,25 @@ class JarVisController(QObject):
                     for e in audit_entries
                 ],
                 "pending_count": len(pending),
+                "inference": assistant.inference_summary(),
+                "knowledge": assistant.knowledge.status(),
+                "benchmark": self.load_latest_benchmark(),
+                "web_intelligence": {
+                    **assistant.research.status(),
+                    "history": [
+                        {
+                            "timestamp": r.timestamp,
+                            "query": r.query,
+                            "status": r.status,
+                            "provider": r.provider,
+                            "extracted": r.extracted_count,
+                            "latency_s": r.latency_s,
+                            "sources": len(r.search_results),
+                        }
+                        for r in assistant.research.history()[:15]
+                    ],
+                    "last_citation": assistant.last_citation_report,
+                },
             }
             self.status_updated.emit(payload)
             self.pending_updated.emit([

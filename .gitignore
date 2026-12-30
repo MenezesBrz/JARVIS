@@ -6,6 +6,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+dist_*/
 data/*
 !data/.gitkeep
 *.db
